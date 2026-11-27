@@ -37,7 +37,10 @@ def test_graph_selects_s3_and_persists_trace(tmp_path):
     assert state["selected_supplier"] == "S3"
     assert state["score"] == 45.54
     assert state["eligible_ids"] == ["S3", "S1"]
-    assert "Selected S3" in state["review_summary"]
+    assert "S3 SELECTED" in state["review_summary"]
+    assert "S2 REJECTED" in state["review_summary"]
+    assert "S4 REJECTED" in state["review_summary"]
+    assert set(state["supplier_explanations"]) == {"S1", "S2", "S3", "S4"}
 
     run = get_run(db_path, state["run_id"])
     assert run is not None
@@ -89,3 +92,32 @@ def test_empty_graph_returns_no_selection(tmp_path):
 
     assert state["selected_supplier"] is None
     assert state["score"] is None
+
+
+class _RecordingReviewer:
+    """Stub that captures the context handed to the review node."""
+
+    def __init__(self) -> None:
+        self.context: dict | None = None
+
+    def review(self, request, context):
+        self.context = context
+        return "stub summary"
+
+
+def test_review_receives_full_supplier_context(tmp_path):
+    db_path = str(tmp_path / "procurement.db")
+    seed_if_empty(db_path)
+    reviewer = _RecordingReviewer()
+    graph = build_graph(db_path, reviewer=reviewer)
+
+    state = run_decision(graph, SAMPLE_REQUEST, _config(db_path), SAMPLE_SUPPLIERS)
+
+    assert reviewer.context is not None
+    assert len(reviewer.context["suppliers"]) == 4
+    joined = " ".join(reviewer.context["suppliers"])
+    assert "S3 SELECTED" in joined
+    assert "S1 eligible" in joined
+    assert "S2 REJECTED" in joined
+    assert "S4 REJECTED" in joined
+    assert state["review_summary"] == "stub summary"

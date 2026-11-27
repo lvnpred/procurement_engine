@@ -18,6 +18,7 @@ from db.database import (
 from decision_engine.config import DecisionEngineConfig
 from decision_engine.engine import (
     apply_eligibility_rules,
+    build_supplier_explanations,
     parse_request,
     parse_suppliers,
     rank_suppliers,
@@ -109,6 +110,7 @@ def rank_and_select(state: AgentState) -> dict[str, Any]:
     score = winner.display_score if winner else None
     eligible_ids = [e.supplier.id for e in ranked]
     return {
+        "ranked": ranked,
         "selected_supplier": selected,
         "score": score,
         "eligible_ids": eligible_ids,
@@ -117,15 +119,25 @@ def rank_and_select(state: AgentState) -> dict[str, Any]:
 
 
 def review(state: AgentState, reviewer: Reviewer) -> dict[str, Any]:
-    """Write a human-readable summary; never changes the selection."""
-    decision = {
+    """Write a detailed, grounded explanation; never changes the selection."""
+    request = state["purchase_request"]
+    ranked = state.get("ranked", [])
+    rejected = state.get("rejected", [])
+    explanations = build_supplier_explanations(request, ranked, rejected)
+    ordered = [explanations[e.supplier.id] for e in ranked] + [
+        explanations[r.id] for r in rejected
+    ]
+    context = {
         "selected_supplier": state.get("selected_supplier"),
         "score": state.get("score"),
-        "eligible_ids": state.get("eligible_ids", []),
-        "rejected_suppliers": [r.to_dict() for r in state.get("rejected", [])],
+        "suppliers": ordered,
     }
-    summary = reviewer.review(state["purchase_request"], decision)
-    return {"review_summary": summary, "events": [_event(6, "review", {"summary": summary})]}
+    summary = reviewer.review(request, context)
+    return {
+        "review_summary": summary,
+        "supplier_explanations": explanations,
+        "events": [_event(6, "review", {"summary": summary})],
+    }
 
 
 def persist(state: AgentState, db_path: str) -> dict[str, Any]:

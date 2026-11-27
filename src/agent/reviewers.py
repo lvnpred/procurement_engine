@@ -1,8 +1,9 @@
 """Pluggable review node: deterministic template or DeepSeek LLM.
 
-The review node runs *after* selection and only writes a human-readable
-summary/negotiation note. It never changes the decision, so determinism of the
-engine is preserved regardless of which reviewer is active.
+The review node runs *after* selection and only writes a detailed explanation.
+It never changes the decision, so determinism of the engine is preserved
+regardless of which reviewer is active. The reviewer receives grounded,
+structured facts (per-supplier "why" lines) and must not invent numbers.
 """
 
 from __future__ import annotations
@@ -19,30 +20,26 @@ DEEPSEEK_MODEL = "deepseek-chat"
 
 
 class Reviewer(Protocol):
-    def review(self, request: PurchaseRequest, decision: dict[str, Any]) -> str:
-        """Return a human-readable summary of the decision."""
+    def review(self, request: PurchaseRequest, context: dict[str, Any]) -> str:
+        """Return a detailed explanation of the decision.
+
+        ``context`` carries ``selected_supplier``, ``score``, and an ordered
+        list of per-supplier explanation lines (``suppliers``).
+        """
 
 
 class TemplateReviewer:
-    """Deterministic fallback: builds the summary from structured data only."""
+    """Deterministic fallback: renders the structured facts as plain text."""
 
-    def review(self, request: PurchaseRequest, decision: dict[str, Any]) -> str:
-        selected = decision.get("selected_supplier")
-        lines: list[str] = []
-        if selected:
-            lines.append(
-                f"Selected {selected} for {request.quantity}x {request.item} "
-                f"(budget {request.max_budget:.2f}) with score {decision.get('score')}."
-            )
-        else:
-            lines.append(f"No eligible supplier found for {request.item}.")
-
-        eligible_ids = decision.get("eligible_ids") or []
-        lines.append("Eligible suppliers: " + (", ".join(eligible_ids) if eligible_ids else "none"))
-
-        for rejected in decision.get("rejected_suppliers") or []:
-            lines.append(f"{rejected['id']} rejected: " + "; ".join(rejected["reasons"]))
-
+    def review(self, request: PurchaseRequest, context: dict[str, Any]) -> str:
+        lines = [
+            f"Decision summary for {request.quantity}x {request.item} "
+            f"(budget {request.max_budget:.2f}):"
+        ]
+        for line in context.get("suppliers", []):
+            lines.append(f"- {line}")
+        if not context.get("suppliers"):
+            lines.append("- No suppliers were evaluated.")
         return "\n".join(lines)
 
 
@@ -65,15 +62,18 @@ class DeepSeekReviewer:
         self.model = model
         self.timeout = timeout
 
-    def review(self, request: PurchaseRequest, decision: dict[str, Any]) -> str:
+    def review(self, request: PurchaseRequest, context: dict[str, Any]) -> str:
+        supplier_lines = "\n".join(f"- {line}" for line in context.get("suppliers", []))
         prompt = (
-            "You are a procurement analyst. Write a concise, factual summary of this "
-            "supplier selection decision (3-6 sentences). State the winner and score, "
-            "list eligible suppliers, and explain each rejection using its reasons. "
-            "If no supplier was selected, recommend a next step (e.g. raise budget or "
-            "relax a threshold). Do not invent facts.\n\n"
+            "You are a procurement analyst explaining a supplier decision to a "
+            "non-technical buyer.\n"
+            "Use ONLY the facts provided below; do not invent, omit, or change any number.\n"
+            "For each supplier, state clearly whether it was SELECTED, ELIGIBLE, or "
+            "REJECTED and why.\n"
+            "For rejections, quote the exact failing value and the threshold.\n"
+            "Write 5-8 concise sentences.\n\n"
             f"Request: {request.quantity}x {request.item}, budget {request.max_budget:.2f}\n"
-            f"Decision: {decision}\n"
+            f"Suppliers:\n{supplier_lines}\n"
         )
         try:
             response = httpx.post(
@@ -92,9 +92,9 @@ class DeepSeekReviewer:
             )
             response.raise_for_status()
             content = response.json()["choices"][0]["message"]["content"].strip()
-            return content or TemplateReviewer().review(request, decision)
+            return content or TemplateReviewer().review(request, context)
         except Exception as exc:  # noqa: BLE001 - fail soft, never break a decision
-            return TemplateReviewer().review(request, decision) + f"\n[LLM review unavailable: {exc}]"
+            return TemplateReviewer().review(request, context) + f"\n[LLM review unavailable: {exc}]"
 
 
 def build_reviewer() -> Reviewer:

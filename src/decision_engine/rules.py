@@ -25,7 +25,10 @@ class MaxBudgetRule:
 
     def evaluate(self, request: PurchaseRequest, supplier: Supplier) -> str | None:
         if supplier.price > request.max_budget:
-            return f"Price ({supplier.price}) exceeds max_budget ({request.max_budget})."
+            return (
+                f"{supplier.id}: price {supplier.price:.2f} exceeds max_budget "
+                f"{request.max_budget:.2f} by {supplier.price - request.max_budget:.2f} — not eligible."
+            )
         return None
 
 
@@ -37,7 +40,10 @@ class MinRatingRule:
 
     def evaluate(self, request: PurchaseRequest, supplier: Supplier) -> str | None:
         if supplier.rating < self.min_rating:
-            return f"Rating ({supplier.rating}) is below minimum threshold ({self.min_rating})."
+            return (
+                f"{supplier.id}: rating {supplier.rating} is below the required "
+                f"minimum {self.min_rating} — not eligible."
+            )
         return None
 
 
@@ -49,5 +55,8 @@ class MaxDeliveryDaysRule:
 
     def evaluate(self, request: PurchaseRequest, supplier: Supplier) -> str | None:
         if supplier.delivery_days > self.max_days:
-            return f"Delivery time ({supplier.delivery_days} days) exceeds maximum allowed ({self.max_days} days)."
+            return (
+                f"{supplier.id}: delivery time {supplier.delivery_days} days exceeds "
+                f"the {self.max_days}-day maximum — not eligible."
+            )
         return None

@@ -129,17 +129,31 @@ with tab_run:
         c1.metric("Selected supplier", result["selected_supplier"] or "—")
         c2.metric("Score", result["score"] if result["score"] is not None else "—")
         c3.metric("Run ID", result["run_id"][:12])
-        st.write("**Eligible (ranked):**", ", ".join(result["eligible_ids"]) or "none")
-        if result["rejected_suppliers"]:
-            st.write("**Rejected:**")
-            st.dataframe(
-                [
-                    {"supplier": r["id"], "reasons": "; ".join(r["reasons"])}
-                    for r in result["rejected_suppliers"]
-                ],
-                use_container_width=True,
-            )
-        st.write("**Review:**")
+
+        suppliers = result.get("suppliers", [])
+        if suppliers:
+            status_icons = {
+                "selected": "✅ Selected",
+                "eligible": "Eligible",
+                "rejected": "❌ Rejected",
+            }
+            rows = []
+            for supplier in suppliers:
+                components = ", ".join(
+                    f"{k}={v}" for k, v in (supplier.get("component_scores") or {}).items()
+                ) or "—"
+                rows.append(
+                    {
+                        "Supplier": supplier["id"],
+                        "Status": status_icons.get(supplier["status"], supplier["status"]),
+                        "Score": supplier["score"] if supplier["score"] is not None else "—",
+                        "Components": components,
+                        "Why": supplier["explanation"],
+                    }
+                )
+            st.dataframe(rows, use_container_width=True, hide_index=True)
+
+        st.markdown("**Decision explanation:**")
         st.info(result["review_summary"])
 
 # --------------------------------------------------------------------------

@@ -37,12 +37,14 @@ class AgentState(TypedDict, total=False):
 
     # Scoring and selection.
     evaluated: list[EvaluatedSupplier]
+    ranked: list[EvaluatedSupplier]
     selected_supplier: str | None
     score: float | None
     eligible_ids: list[str]
 
     # Review and persistence.
     review_summary: str
+    supplier_explanations: dict[str, str]
     run_id: str
 
     # Observability: each node appends exactly one event dict.

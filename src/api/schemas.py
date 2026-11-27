@@ -31,6 +31,15 @@ class RejectedSupplierOut(BaseModel):
     reasons: list[str]
 
 
+class SupplierOutcome(BaseModel):
+    id: str
+    status: str
+    score: float | None
+    component_scores: dict[str, float] | None
+    reasons: list[str]
+    explanation: str
+
+
 class DecideResponse(BaseModel):
     run_id: str
     selected_supplier: str | None
@@ -38,6 +47,7 @@ class DecideResponse(BaseModel):
     eligible_ids: list[str]
     rejected_suppliers: list[RejectedSupplierOut]
     review_summary: str
+    suppliers: list[SupplierOutcome]
 
 
 class RuleOut(BaseModel):

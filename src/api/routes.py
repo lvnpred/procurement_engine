@@ -27,6 +27,7 @@ from .schemas import (
     DecideResponse,
     RuleUpdate,
     SupplierCatalogIn,
+    SupplierOutcome,
 )
 
 router = APIRouter()
@@ -64,7 +65,38 @@ def decide(body: DecideRequest, ctx: AppContext = Depends(get_context)) -> Decid
         eligible_ids=final_state.get("eligible_ids", []),
         rejected_suppliers=[r.to_dict() for r in final_state.get("rejected", [])],
         review_summary=final_state.get("review_summary", ""),
+        suppliers=_supplier_outcomes(final_state),
     )
+
+
+def _supplier_outcomes(final_state: dict[str, Any]) -> list[SupplierOutcome]:
+    """Map the final graph state to a per-supplier outcome list."""
+    explanations = final_state.get("supplier_explanations", {})
+    selected = final_state.get("selected_supplier")
+    outcomes: list[SupplierOutcome] = []
+    for evaluation in final_state.get("ranked", []):
+        outcomes.append(
+            SupplierOutcome(
+                id=evaluation.supplier.id,
+                status="selected" if evaluation.supplier.id == selected else "eligible",
+                score=evaluation.display_score,
+                component_scores=evaluation.component_scores,
+                reasons=[],
+                explanation=explanations.get(evaluation.supplier.id, ""),
+            )
+        )
+    for rejected_supplier in final_state.get("rejected", []):
+        outcomes.append(
+            SupplierOutcome(
+                id=rejected_supplier.id,
+                status="rejected",
+                score=None,
+                component_scores=None,
+                reasons=rejected_supplier.reasons,
+                explanation=explanations.get(rejected_supplier.id, ""),
+            )
+        )
+    return outcomes
 
 
 @router.get("/runs")

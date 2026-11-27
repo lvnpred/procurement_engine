@@ -35,7 +35,7 @@ def test_sample_input_from_specification(base_request: dict) -> None:
     assert result["eligible_ids"] == ["S3", "S1"]
     assert len(result["rejected_suppliers"]) == 2
     assert result["rejected_suppliers"][0]["id"] == "S2"
-    assert "Delivery time" in result["rejected_suppliers"][0]["reasons"][0]
+    assert "delivery time 8 days" in result["rejected_suppliers"][0]["reasons"][0]
     assert result["rejected_suppliers"][1]["id"] == "S4"
     assert "max_budget" in result["rejected_suppliers"][1]["reasons"][0]
 
@@ -63,6 +63,19 @@ def test_multiple_rejection_reasons_collected(base_request: dict) -> None:
     assert result["eligible_ids"] == []
     assert len(result["rejected_suppliers"]) == 1
     assert len(result["rejected_suppliers"][0]["reasons"]) == 3
+
+
+def test_rejection_reasons_include_facts(base_request: dict) -> None:
+    """Reasons must carry the supplier id, the failing value, and the threshold."""
+    suppliers = [
+        {"id": "S2", "price": 42000, "delivery_days": 8, "rating": 4.8, "preferred": False},
+    ]
+    result = select_best_supplier(base_request, suppliers)
+
+    reason = result["rejected_suppliers"][0]["reasons"][0]
+    assert "S2" in reason
+    assert "8 days" in reason
+    assert "7-day maximum" in reason
 
 
 def test_unrounded_score_prevents_premature_tie(base_request: dict) -> None:

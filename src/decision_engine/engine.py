@@ -124,6 +124,51 @@ def rank_suppliers(evaluations: list[EvaluatedSupplier]) -> list[EvaluatedSuppli
     )
 
 
+def build_supplier_explanations(
+    request: PurchaseRequest,
+    ranked: list[EvaluatedSupplier],
+    rejected: list[RejectedSupplier],
+) -> dict[str, str]:
+    """Produce a deterministic, factual "why" line for every supplier.
+
+    ``ranked`` is ordered winner-first. The returned mapping is used both by the
+    UI and as the grounded context handed to the LLM review node, so the facts
+    never depend on a model.
+    """
+    explanations: dict[str, str] = {}
+    for index, evaluation in enumerate(ranked):
+        supplier = evaluation.supplier
+        components = ", ".join(
+            f"{name} {value:.2f}" for name, value in evaluation.component_scores.items()
+        )
+        if index == 0:
+            if len(ranked) > 1:
+                runner = ranked[1]
+                margin = evaluation.unrounded_score - runner.unrounded_score
+                explanations[supplier.id] = (
+                    f"{supplier.id} SELECTED: highest weighted score {evaluation.display_score}, "
+                    f"ahead of {runner.supplier.id} ({runner.display_score}) by {margin:.2f}. "
+                    f"Breakdown: {components}."
+                )
+            else:
+                explanations[supplier.id] = (
+                    f"{supplier.id} SELECTED: only eligible supplier, weighted score "
+                    f"{evaluation.display_score}. Breakdown: {components}."
+                )
+        else:
+            explanations[supplier.id] = (
+                f"{supplier.id} eligible: price {supplier.price:.2f} within budget "
+                f"{request.max_budget:.2f}, delivery {supplier.delivery_days} days, rating "
+                f"{supplier.rating}, preferred {'yes' if supplier.preferred else 'no'}; "
+                f"passed all mandatory rules; score {evaluation.display_score} ({components})."
+            )
+    for rejected_supplier in rejected:
+        explanations[rejected_supplier.id] = (
+            f"{rejected_supplier.id} REJECTED: " + "; ".join(rejected_supplier.reasons)
+        )
+    return explanations
+
+
 class SupplierDecisionEngine:
     """Composes the granular stages into the reference-compatible ``evaluate``."""
 

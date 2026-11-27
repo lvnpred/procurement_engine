@@ -34,6 +34,15 @@ def test_decide_returns_s3(client):
     assert body["eligible_ids"] == ["S3", "S1"]
     assert body["run_id"]
 
+    outcomes = body["suppliers"]
+    assert len(outcomes) == 4
+    by_id = {outcome["id"]: outcome for outcome in outcomes}
+    assert by_id["S3"]["status"] == "selected"
+    assert by_id["S1"]["status"] == "eligible"
+    assert by_id["S2"]["status"] == "rejected"
+    assert "delivery" in by_id["S2"]["explanation"]
+    assert "S4" in by_id["S4"]["explanation"]
+
 
 def test_decide_invalid_input_returns_400(client):
     payload = {
