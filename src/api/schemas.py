@@ -38,6 +38,10 @@ class SupplierOutcome(BaseModel):
     component_scores: dict[str, float] | None
     reasons: list[str]
     explanation: str
+    price: float
+    delivery_days: int
+    rating: float
+    preferred: bool
 
 
 class DecideResponse(BaseModel):
@@ -96,3 +100,25 @@ class TraceEvent(BaseModel):
     status: str
     inputs: dict[str, Any] = Field(default_factory=dict)
     outputs: dict[str, Any] = Field(default_factory=dict)
+
+
+class ChatMessage(BaseModel):
+    role: str
+    content: str
+
+
+class ChatStep(BaseModel):
+    tool: str
+    args: dict[str, Any] = Field(default_factory=dict)
+    result: Any = None
+    trace: list[dict[str, Any]] | None = None
+
+
+class ChatRequest(BaseModel):
+    messages: list[ChatMessage]
+
+
+class ChatResponse(BaseModel):
+    reply: str
+    steps: list[ChatStep] = Field(default_factory=list)
+    decision: dict[str, Any] | None = None

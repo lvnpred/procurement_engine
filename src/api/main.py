@@ -23,7 +23,7 @@ def default_db_path() -> str:
     return os.getenv("PROCUREMENT_DB", "./data/procurement.db")
 
 
-def create_app(db_path: str | None = None, reviewer: Any = None) -> FastAPI:
+def create_app(db_path: str | None = None, reviewer: Any = None, chat_client: Any = None) -> FastAPI:
     """Build the app bound to a database path (testable with a temp file)."""
     db_path = db_path or default_db_path()
     init_db(db_path)
@@ -32,7 +32,7 @@ def create_app(db_path: str | None = None, reviewer: Any = None) -> FastAPI:
     graph = build_graph(db_path, reviewer=reviewer)
 
     app = FastAPI(title="Procurement Decision Agent", version="0.1.0")
-    app.state.ctx = AppContext(db_path=db_path, graph=graph)
+    app.state.ctx = AppContext(db_path=db_path, graph=graph, chat_client=chat_client)
 
     @app.exception_handler(InvalidDecisionInputError)
     async def handle_invalid_input(request: Request, exc: InvalidDecisionInputError) -> JSONResponse:

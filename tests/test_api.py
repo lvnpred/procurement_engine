@@ -43,6 +43,12 @@ def test_decide_returns_s3(client):
     assert "delivery" in by_id["S2"]["explanation"]
     assert "S4" in by_id["S4"]["explanation"]
 
+    # Raw supplier facts are carried through for the UI report.
+    assert by_id["S3"]["price"] == 48000
+    assert by_id["S3"]["rating"] == 4.2
+    assert by_id["S2"]["delivery_days"] == 8
+    assert by_id["S2"]["preferred"] is False
+
 
 def test_decide_invalid_input_returns_400(client):
     payload = {
@@ -65,6 +71,23 @@ def test_run_trace_is_retrievable(client):
 
 def test_health(client):
     assert client.get("/health").json() == {"status": "ok"}
+
+
+def test_chat_endpoint_uses_client(tmp_path):
+    from fastapi.testclient import TestClient
+
+    class StubClient:
+        def complete(self, messages, tools):
+            return {"role": "assistant", "content": "stub reply"}
+
+    app = create_app(db_path=str(tmp_path / "procurement.db"), chat_client=StubClient())
+    with TestClient(app) as chat_client:
+        response = chat_client.post("/chat", json={"messages": [{"role": "user", "content": "hi"}]})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["reply"] == "stub reply"
+    assert body["steps"] == []
+    assert body["decision"] is None
 
 
 def test_rules_and_criteria_readable(client):

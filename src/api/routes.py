@@ -1,4 +1,4 @@
-"""HTTP routes exposing the decision engine and its observability surface."""
+"""HTTP routes exposing the decision engine and the agentic copilot."""
 
 from __future__ import annotations
 
@@ -8,7 +8,8 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from agent.graph import run_decision
+from agent.copilot import chat
+from agent.service import execute_decision
 from db.database import (
     get_criteria,
     get_run,
@@ -19,15 +20,15 @@ from db.database import (
     update_rule,
     upsert_supplier,
 )
-from decision_engine.config import build_config
 
 from .schemas import (
+    ChatRequest,
+    ChatResponse,
     CriteriaBatchUpdate,
     DecideRequest,
     DecideResponse,
     RuleUpdate,
     SupplierCatalogIn,
-    SupplierOutcome,
 )
 
 router = APIRouter()
@@ -39,64 +40,35 @@ class AppContext:
 
     db_path: str
     graph: Any
+    chat_client: Any = None
 
 
 def get_context(request: Request) -> AppContext:
     return request.app.state.ctx
 
 
-def _load_config(db_path: str):
-    return build_config(get_rules(db_path), get_criteria(db_path))
-
-
 @router.post("/decide", response_model=DecideResponse)
 def decide(body: DecideRequest, ctx: AppContext = Depends(get_context)) -> DecideResponse:
-    """Run the full decision pipeline and return the selected supplier."""
-    config = _load_config(ctx.db_path)
-    raw_request = body.purchase_request.model_dump()
-    raw_suppliers = [s.model_dump() for s in body.suppliers] if body.suppliers is not None else None
-
-    final_state = run_decision(ctx.graph, raw_request, config, raw_suppliers)
-
-    return DecideResponse(
-        run_id=final_state["run_id"],
-        selected_supplier=final_state.get("selected_supplier"),
-        score=final_state.get("score"),
-        eligible_ids=final_state.get("eligible_ids", []),
-        rejected_suppliers=[r.to_dict() for r in final_state.get("rejected", [])],
-        review_summary=final_state.get("review_summary", ""),
-        suppliers=_supplier_outcomes(final_state),
+    """Run the full deterministic decision pipeline and return the selection."""
+    result = execute_decision(
+        ctx.db_path,
+        ctx.graph,
+        body.purchase_request.model_dump(),
+        [s.model_dump() for s in body.suppliers] if body.suppliers is not None else None,
     )
+    return DecideResponse(**{k: v for k, v in result.items() if k in DecideResponse.model_fields})
 
 
-def _supplier_outcomes(final_state: dict[str, Any]) -> list[SupplierOutcome]:
-    """Map the final graph state to a per-supplier outcome list."""
-    explanations = final_state.get("supplier_explanations", {})
-    selected = final_state.get("selected_supplier")
-    outcomes: list[SupplierOutcome] = []
-    for evaluation in final_state.get("ranked", []):
-        outcomes.append(
-            SupplierOutcome(
-                id=evaluation.supplier.id,
-                status="selected" if evaluation.supplier.id == selected else "eligible",
-                score=evaluation.display_score,
-                component_scores=evaluation.component_scores,
-                reasons=[],
-                explanation=explanations.get(evaluation.supplier.id, ""),
-            )
-        )
-    for rejected_supplier in final_state.get("rejected", []):
-        outcomes.append(
-            SupplierOutcome(
-                id=rejected_supplier.id,
-                status="rejected",
-                score=None,
-                component_scores=None,
-                reasons=rejected_supplier.reasons,
-                explanation=explanations.get(rejected_supplier.id, ""),
-            )
-        )
-    return outcomes
+@router.post("/chat", response_model=ChatResponse)
+def chat_endpoint(body: ChatRequest, ctx: AppContext = Depends(get_context)) -> ChatResponse:
+    """Agentic endpoint: the LLM picks tools; every tool call is a visible step."""
+    result = chat(
+        [message.model_dump() for message in body.messages],
+        ctx.db_path,
+        ctx.graph,
+        client=ctx.chat_client,
+    )
+    return ChatResponse(**result)
 
 
 @router.get("/runs")
